@@ -20,4 +20,10 @@ internal static class ThrowHelpers
     {
         throw new IndexOutOfRangeException();
     }
+
+    [DoesNotReturn, MethodImpl(MethodImplOptions.NoInlining)]
+    public static void ThrowArgumentOutOfRangeException(object? actualValue, string? paramName)
+    {
+        throw new ArgumentOutOfRangeException(paramName, actualValue, null);
+    }
 }

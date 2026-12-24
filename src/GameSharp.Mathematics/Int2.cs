@@ -804,7 +804,7 @@ public struct Int2 : IEquatable<Int2>,
         return new Int2(~value.X, ~value.Y);
     }
 
-    /// <include file='IntX.xml' path='doc/members[@name="IntX"]/OpShiftLeft/*'/>
+    /// <include file='IntX.xml' path='doc/members[@name="IntX"]/OpLeftShift/*'/>
     [SkipLocalsInit, MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Int2 operator <<(Int2 value, int shiftAmount)
     {
@@ -822,7 +822,7 @@ public struct Int2 : IEquatable<Int2>,
         return new Int2(value.X << shiftAmount, value.Y << shiftAmount);
     }
 
-    /// <include file='IntX.xml' path='doc/members[@name="IntX"]/OpShiftRight/*'/>
+    /// <include file='IntX.xml' path='doc/members[@name="IntX"]/OpRightShift/*'/>
     [SkipLocalsInit, MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Int2 operator >>(Int2 value, int shiftAmount)
     {
@@ -840,7 +840,7 @@ public struct Int2 : IEquatable<Int2>,
         return new Int2(value.X >> shiftAmount, value.Y >> shiftAmount);
     }
 
-    /// <include file='IntX.xml' path='doc/members[@name="IntX"]/OpShiftRightUnsigned/*'/>
+    /// <include file='IntX.xml' path='doc/members[@name="IntX"]/OpRightShiftUnsigned/*'/>
     [SkipLocalsInit, MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Int2 operator >>>(Int2 value, int shiftAmount)
     {
