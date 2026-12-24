@@ -154,7 +154,7 @@ public sealed class HeapTests(ITestOutputHelper output)
                 heap.StoppingToken.ThrowIfCancellationRequested();
                 if (inflight.Count == 0 || (inflight.Count < 48 && Randomizer.Condition(++seed, Chance.Even)))
                 {
-                    int count = (int)(Randomizer.MinBiasedRange(1.0f, 17.0f, ++seed) + 0.5f);
+                    int count = (int)(Randomizer.MinBiasedRange(++seed, 1.0f, 17.0f) + 0.5f);
                     uint allocID = Interlocked.Increment(ref nextAllocID.Value);
                     nuint byteLength = (uint)count * 32U;
                     TraceEvent.BeginTrace();
