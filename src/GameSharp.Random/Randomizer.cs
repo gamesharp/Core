@@ -275,8 +275,7 @@ public static class Randomizer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector2 NextUnitVector2(ref Seed seed)
     {
-        float angle = (float)seed++ * TwoPi;
-        (float sin, float cos) = MathF.SinCos(angle);
+        (float sin, float cos) = MathF.SinCos((float)seed++ * TwoPi);
         return new Vector2(cos, sin);
     }
 
@@ -298,8 +297,8 @@ public static class Randomizer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector2 NextUnitCircleVector2(Seed seed, float radius = 1.0f)
     {
-        float randomRadian = (float)seed * TwoPi;
-        return new Vector2(MathF.Cos(randomRadian) * radius, MathF.Sin(randomRadian) * radius);
+        (float sin, float cos) = MathF.SinCos((float)seed * TwoPi);
+        return new Vector2(radius) * new Vector2(cos, sin);
     }
 
     /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
