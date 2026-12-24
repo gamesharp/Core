@@ -431,7 +431,7 @@ public static class Randomizer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool Condition(Seed seed, Chance chance = Chance.Even)
     {
-        return chance != Chance.Impossible && (chance == Chance.Certain || (uint)seed.Value < (uint)chance);
+        return (chance == Chance.Certain) | ((uint)seed.Value < (uint)chance);
     }
 
     /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
