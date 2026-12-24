@@ -1,6 +1,3 @@
-# This workflow will build a .NET project
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-net
-
 name: .NET
 
 on:
@@ -10,37 +7,110 @@ on:
     branches: [ "master" ]
 
 jobs:
-  build:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.find.outputs.matrix }}
+      has_packages: ${{ steps.find.outputs.has_packages }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find packable projects
+        id: find
+        run: |
+          items="[]"
+          while IFS= read -r proj; do
+            # Skip projects explicitly marked non-packable
+            if grep -qE '<IsPackable>\s*false\s*</IsPackable>' "$proj"; then
+              continue
+            fi
+
+            # Only include projects that declare a PackageVersion
+            if ! grep -qE '<PackageVersion>[^<]+</PackageVersion>' "$proj"; then
+              continue
+            fi
+
+            name="$(basename "$proj" .csproj)"
+            test_proj="tests/${name}.Tests/${name}.Tests.csproj"
+            if [ ! -f "$test_proj" ]; then
+              test_proj=""
+            fi
+
+            items="$(jq -cn --argjson arr "$items" \
+              --arg name "$name" \
+              --arg project "$proj" \
+              --arg test "$test_proj" \
+              '$arr + [{name: $name, project: $project, test: $test}]')"
+          done < <(find src -name '*.csproj' | sort)
+
+          count="$(jq 'length' <<< "$items")"
+          echo "Found $count package(s): $items"
+          echo "matrix={\"include\":$items}" >> "$GITHUB_OUTPUT"
+          if [ "$count" -gt 0 ]; then
+            echo "has_packages=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_packages=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-test-pack:
+    needs: discover
+    if: needs.discover.outputs.has_packages == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.discover.outputs.matrix) }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Restore package
+        run: dotnet restore "${{ matrix.project }}"
+
+      - name: Build package
+        run: dotnet build "${{ matrix.project }}" --configuration Release --no-restore
+
+      - name: Test
+        if: matrix.test != ''
+        run: |
+          dotnet restore "${{ matrix.test }}"
+          dotnet test "${{ matrix.test }}" --configuration Release --no-restore --verbosity normal
+
+      - name: Pack
+        run: dotnet pack "${{ matrix.project }}" --configuration Release --no-build -o ./artifacts
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nupkg-${{ matrix.name }}
+          path: ./artifacts/*.nupkg
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: build-test-pack
+    runs-on: ubuntu-latest
     permissions:
       id-token: write
 
-    runs-on: ubuntu-latest
-
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v4
-      with:
-        dotnet-version: 11.0.x
-        
-    - name: Restore dependencies
-      run: dotnet restore
-      
-    - name: Build
-      run: dotnet build --configuration Release --no-restore
-      
-    - name: Test
-      run: dotnet test --configuration Release --no-build --verbosity normal
-      
-    - name: Pack
-      run: dotnet pack --configuration Release --no-build -o ./artifacts
-      
-    - name: NuGet login
-      uses: NuGet/login@v1
-      id: login
-      with:
-        user: ${{ secrets.NUGET_USER }}
-        
-    - name: NuGet push
-      run: dotnet nuget push "./artifacts/*.nupkg" --api-key ${{steps.login.outputs.NUGET_API_KEY}} --source https://api.nuget.org/v3/index.json --skip-duplicate
+      - name: Download package artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ./artifacts
+          merge-multiple: true
+
+      - name: NuGet login
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      - name: NuGet push
+        run: dotnet nuget push "./artifacts/*.nupkg" --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
