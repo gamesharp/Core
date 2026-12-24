@@ -528,21 +528,6 @@ public static class Randomizer
 
     /// <inheritdoc cref="Shuffle{T}(IList{T}, ref Seed)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void Shuffle<T>(this T[] items)
-    {
-        Shuffle(items, ref Seed.CurrentRef);
-    }
-
-    /// <inheritdoc cref="Shuffle{T}(IList{T}, ref Seed)"/>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void Shuffle<T>(this T[] items, ref Seed seed)
-    {
-        ArgumentNullException.ThrowIfNull(items);
-        Shuffle(items.AsSpan(), ref seed);
-    }
-
-    /// <inheritdoc cref="Shuffle{T}(IList{T}, ref Seed)"/>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Shuffle<T>(this List<T> items)
     {
         Shuffle(items, ref Seed.CurrentRef);
