@@ -7,6 +7,20 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Authors>willbldn</Authors>
+    <Description>A high-performance, thread-safe sub-allocator for contiguous, fixed-stride native or unmanaged memory regions in .NET 10. Features fine-grained atomic page allocation and deallocation, SIMD-accelerated node lookup (AVX2, SSE2, ARM64 AdvSimd), deferred disposal, and SafeHandle-based lifetime management.</Description>
+    <Copyright>Copyright © 2026 William Brocklesby</Copyright>
+    <PackageTags>interop;heap;allocator;unmanaged;native;memory;safe-handle;simd;avx2;sse2;neon;thread-safe;gamedev;performance;dotnet10;csharp</PackageTags>
+    <PackageProjectUrl>https://github.com/gamesharp/Core/tree/master/src/GameSharp.Interop</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/gamesharp/Core.git</RepositoryUrl>
+    <PackageVersion>1.0.0</PackageVersion>
+    <PackageLicenseFile>LICENSE.md</PackageLicenseFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="" />
+    <None Include="..\..\LICENSE.md" Pack="true" PackagePath="" />
+  </ItemGroup>
 
 </Project>
