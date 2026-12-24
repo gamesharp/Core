@@ -7,19 +7,13 @@
     <Project Path="src/GameSharp.Collections/GameSharp.Collections.csproj" />
     <Project Path="src/GameSharp.Common/GameSharp.Common.csproj" Id="3aaae745-c7c6-47ac-b970-7a93ee81f924" />
     <Project Path="src/GameSharp.DirectX/GameSharp.DirectX.csproj" Id="f20d055c-e345-48d0-9e39-af11f6e1fdbe" />
+    <Project Path="src/GameSharp.Engine/GameSharp.Engine.csproj" />
     <Project Path="src/GameSharp.Interop/GameSharp.Interop.csproj" Id="daf4865f-79b8-475e-ab40-a74764967c15" />
     <Project Path="src/GameSharp.Mathematics/GameSharp.Mathematics.csproj" Id="7c92cb99-e6a2-46b0-b6c0-9dd38d5e9073" />
     <Project Path="src/GameSharp.Random/GameSharp.Random.csproj" />
+    <Project Path="src/GameSharp.Rendering.DirectX12/GameSharp.Rendering.DirectX12.csproj" />
     <Project Path="src/GameSharp.Rendering/GameSharp.Rendering.csproj" Id="0e49372d-85b0-41ec-a51f-132b570c77b7" />
     <Project Path="src/GameSharp/GameSharp.csproj" />
-  </Folder>
-  <Folder Name="/src/ProceduralGraph/">
-    <Project Path="src/ProceduralGraph/GameSharp.ProceduralGraph/GameSharp.ProceduralGraph.csproj" />
-  </Folder>
-  <Folder Name="/src/ProceduralGraph/Modules/" />
-  <Folder Name="/src/ProceduralGraph/Modules/Terrain/">
-    <Project Path="src/ProceduralGraph/Modules/Terrain/Core/Core.csproj" />
-    <Project Path="src/ProceduralGraph/Modules/Terrain/Generic/Generic.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/GameSharp.Collections.Tests/GameSharp.Collections.Tests.csproj" />
