@@ -93,24 +93,39 @@ jobs:
           path: ./artifacts/*.nupkg
 
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    needs: build-test-pack
-    runs-on: ubuntu-latest
-    permissions:
-      id-token: write
+      if: |
+        !cancelled() &&
+        github.event_name == 'push' &&
+        github.ref == 'refs/heads/master' &&
+        (needs.build-test-pack.result == 'success' || needs.build-test-pack.result == 'failure')
+      needs: build-test-pack
+      runs-on: ubuntu-latest
+      permissions:
+        id-token: write
+  
+      steps:
+        - name: Download package artifacts
+          uses: actions/download-artifact@v4
+          with:
+            path: ./artifacts
+            merge-multiple: true
 
-    steps:
-      - name: Download package artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: ./artifacts
-          merge-multiple: true
+        - name: Check for packages
+          id: check
+          run: |
+            if compgen -G "./artifacts/*.nupkg" > /dev/null; then
+            echo "has_nupkg=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "has_nupkg=false" >> "$GITHUB_OUTPUT"
+            fi
 
-      - name: NuGet login
-        uses: NuGet/login@v1
-        id: login
-        with:
-          user: ${{ secrets.NUGET_USER }}
+        - name: NuGet login
+          if: steps.check.outputs.has_nupkg == 'true'
+          uses: NuGet/login@v1
+          id: login
+          with:
+            user: ${{ secrets.NUGET_USER }}
 
-      - name: NuGet push
-        run: dotnet nuget push "./artifacts/*.nupkg" --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+        - name: NuGet push
+          if: steps.check.outputs.has_nupkg == 'true'
+          run: dotnet nuget push "./artifacts/*.nupkg" --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
