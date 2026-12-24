@@ -785,7 +785,7 @@ public static class Randomizer
     {
         T signed = ToSignedRange(factor);
         T inward = T.One - T.Abs(signed);
-        T outward = T.FusedMultiplyAdd(-inward, inward, T.One);
+        T outward = T.MultiplyAddEstimate(-inward, inward, T.One);
         return Range((T.CopySign(outward, signed) + T.One) * half, min, max);
     }
 
@@ -825,7 +825,7 @@ public static class Randomizer
     private static T MaxBiasedRange<T>(T factor, T min, T max) where T : struct, IFloatingPointIeee754<T>
     {
         T inv = T.One - factor;
-        T biased = T.FusedMultiplyAdd(-inv, inv, T.One);
+        T biased = T.MultiplyAddEstimate(-inv, inv, T.One);
         return Range(biased, min, max);
     }
 
@@ -877,14 +877,14 @@ public static class Randomizer
     private static T Range<T>(T factor, T min, T max) where T : struct, IFloatingPointIeee754<T>
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(min, max);
-        T result = T.FusedMultiplyAdd(factor, max - min, min);
+        T result = T.MultiplyAddEstimate(factor, max - min, min);
         return result >= max ? T.BitDecrement(max) : result;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static T ToSignedRange<T>(this T factor) where T : struct, IFloatingPointIeee754<T>
     {
-        return T.FusedMultiplyAdd(factor, T.One + T.One, -T.One);
+        return T.MultiplyAddEstimate(factor, T.One + T.One, -T.One);
     }
 
     [StackTraceHidden, MethodImpl(MethodImplOptions.AggressiveInlining)]
