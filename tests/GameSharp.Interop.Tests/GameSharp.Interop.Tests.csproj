@@ -17,7 +17,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\GameSharp.Common\GameSharp.Common.csproj" />
     <ProjectReference Include="..\..\src\GameSharp.Interop\GameSharp.Interop.csproj" />
     <ProjectReference Include="..\..\src\GameSharp.Random\GameSharp.Random.csproj" />
   </ItemGroup>
@@ -33,5 +32,7 @@
   </ItemGroup>
 
   <ProjectExtensions><VisualStudio><UserProperties xunit_1runner_1json__JsonSchema="" /></VisualStudio></ProjectExtensions>
+
+  <Import Project="..\..\src\GameSharp.Common\GameSharp.Common.projitems" Label="Shared" />
 
 </Project>

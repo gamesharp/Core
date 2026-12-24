@@ -5,7 +5,7 @@
   <Folder Name="/examples/" />
   <Folder Name="/src/">
     <Project Path="src/GameSharp.Collections/GameSharp.Collections.csproj" />
-    <Project Path="src/GameSharp.Common/GameSharp.Common.csproj" Id="3aaae745-c7c6-47ac-b970-7a93ee81f924" />
+    <Project Path="src/GameSharp.Common/GameSharp.Common.shproj" Id="3aaae745-c7c6-47ac-b970-7a93ee81f924" />
     <Project Path="src/GameSharp.DirectX/GameSharp.DirectX.csproj" Id="f20d055c-e345-48d0-9e39-af11f6e1fdbe" />
     <Project Path="src/GameSharp.Engine/GameSharp.Engine.csproj" />
     <Project Path="src/GameSharp.Interop/GameSharp.Interop.csproj" Id="daf4865f-79b8-475e-ab40-a74764967c15" />

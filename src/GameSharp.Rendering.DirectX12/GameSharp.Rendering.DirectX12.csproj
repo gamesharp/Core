@@ -9,10 +9,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\GameSharp.Common\GameSharp.Common.csproj" />
     <ProjectReference Include="..\GameSharp.DirectX\GameSharp.DirectX.csproj" />
     <ProjectReference Include="..\GameSharp.Rendering\GameSharp.Rendering.csproj" />
     <ProjectReference Include="..\GameSharp.Interop\GameSharp.Interop.csproj" />
   </ItemGroup>
+
+  <Import Project="..\GameSharp.Common\GameSharp.Common.projitems" Label="Shared" />
 
 </Project>
