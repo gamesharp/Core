@@ -1,8 +1,6 @@
-﻿using System.Numerics;
+﻿namespace GameSharp.Rendering;
 
-namespace GameSharp.Rendering;
-
-public interface IRenderPassEncoder : IDisposable
+public interface IRenderPassEncoder : ICommandEncoder
 {
     void BeginOcclusionQuery(int queryIndex);
 

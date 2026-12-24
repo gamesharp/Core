@@ -1,9 +1,6 @@
-﻿using System.Runtime.InteropServices;
-namespace GameSharp.Rendering;
+﻿namespace GameSharp.Rendering;
 
 public interface IResource : IDisposable
 {
     string? Label { get; set; }
-
-    SafeHandle Handle { get; }
 }

@@ -2,7 +2,7 @@
 
 namespace GameSharp.Rendering;
 
-public interface ICommandEncoder : IDisposable
+public interface ICommandEncoder
 {
     void CopyTextureToBuffer<T>(in TextureView source, IBuffer<T> destination, in Int3 count)
         where T : unmanaged;

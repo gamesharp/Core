@@ -1,10 +1,12 @@
-﻿namespace GameSharp.Rendering;
+﻿using GameSharp.Mathematics;
 
-public interface IComputePassEncoder : IDisposable
+namespace GameSharp.Rendering;
+
+public interface IComputePassEncoder : ICommandEncoder
 {
     string? Label { get; set; }
 
-    void DispatchWorkgroups(int workgroupCountX, int workgroupCountY, int workgroupCountZ);
+    void DispatchWorkgroups(Int3 count);
 
     void DispatchWorkgroupsIndirect<T>(IBuffer<T> indirectBuffer, int startIndex) where T : unmanaged;
 
