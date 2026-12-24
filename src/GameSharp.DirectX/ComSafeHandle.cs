@@ -3,7 +3,7 @@ using TerraFX.Interop.Windows;
 
 namespace GameSharp;
 
-public class ComSafeHandle<T>() : SafeHandleZeroOrMinusOneIsInvalid(ownsHandle: true) 
+internal class ComSafeHandle<T>() : SafeHandleZeroOrMinusOneIsInvalid(ownsHandle: true) 
     where T : unmanaged, IUnknown.Interface
 {
     protected unsafe override bool ReleaseHandle()

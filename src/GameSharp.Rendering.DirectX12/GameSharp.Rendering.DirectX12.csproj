@@ -9,11 +9,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\GameSharp.DirectX\GameSharp.DirectX.csproj" />
+    <PackageReference Include="TerraFX.Interop.Windows" Version="10.*" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\GameSharp.Rendering\GameSharp.Rendering.csproj" />
     <ProjectReference Include="..\GameSharp.Interop\GameSharp.Interop.csproj" />
   </ItemGroup>
 
   <Import Project="..\GameSharp.Common\GameSharp.Common.projitems" Label="Shared" />
+  <Import Project="..\GameSharp.DirectX\GameSharp.DirectX.projitems" Label="Shared" />
 
 </Project>
