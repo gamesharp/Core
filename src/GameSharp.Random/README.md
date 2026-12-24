@@ -5,27 +5,28 @@
     <a href="https://ko-fi.com/O5T4273KRI"><img alt="Buy Me a Coffee at ko-fi.com" src="https://img.shields.io/badge/ko--fi-buy_me_a_coffee-FF6433?logo=kofi"></a>
 </h1>
 
-A high-performance, thread-safe pseudo-random number generator (PRNG) library built for .NET 10. Designed primarily for games, simulations, and procedural generation where low allocation, deterministic control, and geometric math support are critical.
+A high-performance, thread-safe pseudo-random number generator (PRNG) library built for .NET 11. Designed primarily for games, simulations, and procedural generation where low allocation, deterministic control, and geometric math support are critical.
 
 ## Features
 
 - **Geometric & Spatial Randomness:**
   - Normalized direction vectors: `NextUnitVector2()`, `NextUnitVector3()`, `NextUnitVector4()`
   - 2D circular boundary points: `NextUnitCircleVector2(radius)`
-  - 3D rotations: `NextRotation()` generating random yaw/pitch/roll `Quaternion` instances
+  - 3D rotations: `NextRotation()` generating uniformly distributed unit `Quaternion` instances
 - **Distribution Profiles:**
-  - Uniform ranges for primitive floating point and integer types
+  - Uniform ranges for `float` and signed/unsigned integer types (`sbyte`, `byte`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`)
   - Box-Muller Gaussian / Normal distribution: `NextGaussian(mean, standardDeviation)`
-  - Curvature biases: `MinBiasedRange`, `MaxBiasedRange`, `MedianBiasedRange`, and `ExtremesBiasedRange`
+  - Curvature biases (`float` and `double`): `MinBiasedRange`, `MaxBiasedRange`, `MedianBiasedRange`, and `ExtremesBiasedRange`
 - **Collection Operations:**
-  - High-performance Fisher-Yates `Shuffle` for `Span<T>` and `IList<T>`
-  - Uniform `Choose<T>` over spans, lists, or slice windows (`offset`, `length`)
+  - High-performance Fisher-Yates `Shuffle` for `Span<T>`, `IList<T>`, and `List<T>`
+  - Uniform `Choose<T>` over `ReadOnlySpan<T>`, `IList<T>`, and `IReadOnlyList<T>`, including slice windows (`offset`, `length`)
   - Random Enum selection: `NextEnum<T>()`
 - **Probabilistic Conditions:**
   - Declarative conditions using predefined `Chance` weights (`Impossible`, `Remote`, `Unlikely`, `Even`, `Likely`, `Expected`, `Certain`)
 - **Explicit Seed Architecture:**
-  - 8-byte value type (`Seed`) implementing `ISpanFormattable`, `IUtf8SpanFormattable`, and `ISpanParsable<Seed>`
-  - Deterministic replay by passing `ref Seed` or `Seed` explicitly
+  - 4-byte value type (`Seed`) implementing `IEquatable<Seed>`, `ISpanFormattable`, `IUtf8SpanFormattable`, `ISpanParsable<Seed>`, `IUtf8SpanParsable<Seed>`, `IEqualityOperators<Seed, Seed, bool>`, and `IIncrementOperators<Seed>`
+  - Thread-local `Seed.Current` and shared `Seed.InitState(int)`
+  - Deterministic replay by passing `Seed` (single-sample methods) or `ref Seed` (multi-sample methods and `Shuffle`) explicitly
 
 ## Quick Start
 
@@ -117,9 +118,11 @@ For reproducible runs (e.g., procedural world seeds, replay systems), pass an ex
 // Create a seed with a fixed starting value
 Seed mapSeed = new Seed(1337);
 
-// State advances explicitly via 'ref Seed'
+// Multi-sample methods advance state explicitly via 'ref Seed'
 Vector3 treePosition = Randomizer.NextUnitVector3(ref mapSeed);
-int dungeonRooms = Randomizer.UniformRange(ref mapSeed, min: 5, max: 20);
+
+// Single-sample methods accept 'Seed' by value
+int dungeonRooms = Randomizer.UniformRange(mapSeed, min: 5, max: 20);
 
 // Advance manually
 ++mapSeed;
@@ -136,11 +139,12 @@ mapSeed.TryFormat(buffer, out int written, default, null);
 | Category | Methods | Notes |
 | --- | --- | --- |
 | **Primitives** | `NextFloat`, `NextInteger`, `NextLong`, `NextShort`, `NextByte` | Uniform pseudo-random numbers |
-| **Ranges** | `UniformRange`, `MinBiasedRange`, `MaxBiasedRange`, `MedianBiasedRange`, `ExtremesBiasedRange` | Generic floating-point & integer ranges |
-| **Distribution** | `NextGaussian`, `Fluctuate` | Normal distribution & deviation bounds |
-| **Geometry** | `NextUnitVector2`, `NextUnitVector3`, `NextUnitVector4`, `NextUnitCircleVector2`, `NextRotation` | Normalized vectors & Euler-based Quaternions |
-| **Collections** | `Choose`, `Shuffle`, `NextEnum<T>` | Supports `Span<T>`, `ReadOnlySpan<T>`, and `IList<T>` |
+| **Ranges** | `UniformRange`, `MinBiasedRange`, `MaxBiasedRange`, `MedianBiasedRange`, `ExtremesBiasedRange` | `UniformRange`: `float` & integer types; biased ranges: `float` & `double` |
+| **Distribution** | `NextGaussian`, `Fluctuate` | Normal distribution (`float`) & deviation bounds (`float` & `double`) |
+| **Geometry** | `NextUnitVector2`, `NextUnitVector3`, `NextUnitVector4`, `NextUnitCircleVector2`, `NextRotation` | Uniformly distributed unit vectors & unit quaternions |
+| **Collections** | `Choose`, `Shuffle`, `NextEnum<T>` | `Choose`: `ReadOnlySpan<T>`, `IList<T>`, `IReadOnlyList<T>`; `Shuffle`: `Span<T>`, `IList<T>`, `List<T>` |
 | **Probability** | `Condition(Chance)` | Fast condition evaluation against predefined `Chance` weights |
+| **Seeding** | `Seed.Current`, `Seed.InitState`, `++seed` | 4-byte deterministic seed with span/UTF-8 formatting & parsing |
 
 ### `Chance` Probabilities Reference
 
