@@ -2,46 +2,49 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace GameSharp.Random;
 
 /// <summary>
-/// Provides thread-safe utilities for generating random values, selecting collection elements, and managing state with various distribution biases.
+/// Provides thread-safe utilities for generating random values, selecting collection elements, and managing factor with various distribution biases.
 /// </summary>
 public static class Randomizer
 {
-    private readonly struct EnumValueProvider<T> where T : struct, Enum
-    {
-        private static readonly T[] _values = Enum.GetValues<T>();
-        public static T Normalize(uint random) => _values[random % (uint)_values.Length];
-    }
-
+    private static readonly ConditionalWeakTable<Type, Array> _enumValues = [];
+    internal const uint LcgMult = 1_664_525U;
+    internal const int LcgInc = 1_013_904_223;
     private const float TwoPi = 2.0f * MathF.PI;
-    private const float DegreesToRadians = MathF.PI / 180.0f;
 
-    [ThreadStatic]
-    private static Seed _threadLocal;
     /// <summary>
     /// Gets the default <see cref="Seed"/> instance for the current thread.
     /// </summary>
-    public static Seed CurrentSeed => _threadLocal;
+    [Obsolete("This property is obsolete and will be removed in future versions. Use Seed.Current instead.")]
+    public static Seed CurrentSeed => Seed.Current;
 
     /// <summary>
-    /// Generates a pseudo-random floating-point number and updates the local state for the current thread.
+    /// Generates a pseudo-random floating-point number and updates the local factor for the current thread.
     /// </summary>
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
-    /// <returns>A new <see cref="float"/> with a value greater than or equal to 0.0 and less than 1.0.</returns>
-    public static float NextFloat() => (float)++_threadLocal;
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
+    /// <returns>A new <see cref="float"/> with a factor greater than or equal to 0.0 and less than 1.0.</returns>
+    public static float NextFloat()
+    {
+        return (float)Seed.Current;
+    }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="NextGaussian(ref Seed, float, float)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static float NextGaussian(float mean = 0.0f, float standardDeviation = 1.0f) => NextGaussian(ref _threadLocal, mean, standardDeviation);
+    public static float NextGaussian(float mean = 0.0f, float standardDeviation = 1.0f)
+    {
+        return NextGaussian(ref Seed.CurrentRef, mean, standardDeviation);
+    }
 
     /// <summary>
-    /// Generates a random floating-point value that follows a Gaussian (normal) distribution.
+    /// Generates a random floating-point factor that follows a Gaussian (normal) distribution.
     /// </summary>
-    /// <param name="mean">The mean value around which the Gaussian distribution is centered. Defaults to 0.0.</param>
+    /// <param name="mean">The mean factor around which the Gaussian distribution is centered. Defaults to 0.0.</param>
     /// <param name="standardDeviation">The standard deviation that determines the spread of the distribution. Defaults to 1.0.</param>
     /// <returns>
     /// A new <see cref="float"/> sampled from the Gaussian distribution defined by the specified <paramref name="mean"/> 
@@ -49,38 +52,65 @@ public static class Randomizer
     /// </returns>
     /// <inheritdoc cref="NextUnitVector3(ref Seed)"/>
     /// <param name="seed"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float NextGaussian(ref Seed seed, float mean = 0.0f, float standardDeviation = 1.0f)
     {
-        return mean + MathF.Sqrt(-2.0f * MathF.Log((float)++seed)) * MathF.Cos(TwoPi * (float)++seed) * standardDeviation;
+        float u1 = 1.0f - (float)seed++;
+        float u2 = (float)seed++;
+        return mean + MathF.Sqrt(-2.0f * MathF.Log(u1)) * MathF.Cos(TwoPi * u2) * standardDeviation;
     }
 
     /// <summary>Generates a pseudo-random integer.</summary>
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
-    /// <returns>A new 32-bit signed integer set to a random value.</returns>
-    public static int NextInteger() => (int)++_threadLocal;
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
+    /// <returns>A new 32-bit signed integer set to a random factor.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int NextInteger()
+    {
+        return Seed.Current;
+    }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="NextLong(ref Seed)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static long NextLong() => NextLong(ref _threadLocal);
+    public static long NextLong()
+    {
+        return NextLong(ref Seed.CurrentRef);
+    }
 
     /// <summary>Generates a pseudo-random integer.</summary>
-    /// <returns>A new 64-bit signed integer set to a random value.</returns>
+    /// <returns>A new 64-bit signed integer set to a random factor.</returns>
     /// <inheritdoc cref="NextUnitVector3(ref Seed)"/>
-    public static long NextLong(ref Seed seed) => ((int)++seed << 32) | (long)++seed;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static long NextLong(ref Seed seed)
+    {
+        int high = seed++;
+        uint low = (uint)seed++;
+        return ((long)high << 32) | low;
+    }
 
-    /// <returns>A new 16-bit signed integer set to a random value.</returns>
+    /// <returns>A new 16-bit signed integer set to a random factor.</returns>
     /// <inheritdoc cref="NextInteger()"/>
-    public static short NextShort() => (short)++_threadLocal;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static short NextShort()
+    {
+        return (short)Seed.Current;
+    }
 
-    /// <returns>A new 8-bit unsigned integer set to a random value.</returns>
+    /// <returns>A new 8-bit unsigned integer set to a random factor.</returns>
     /// <inheritdoc cref="NextInteger()"/>
-    public static byte NextByte() => (byte)++_threadLocal;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static byte NextByte()
+    {
+        return (byte)Seed.Current;
+    }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="NextEnum{T}(Seed)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T NextEnum<T>() where T : unmanaged, Enum => NextEnum<T>(++_threadLocal);
+    public static T NextEnum<T>() where T : struct, Enum
+    {
+        return NextEnum<T>(Seed.Current);
+    }
 
     /// <summary>
     /// Generates a pseudo-random value of the specified enum type.
@@ -89,96 +119,173 @@ public static class Randomizer
     /// The enum type for which to generate a random value. Must be an enum.
     /// </typeparam>
     /// <returns>A new <typeparamref name="T"/> set to a random value.</returns>
+    /// <exception cref="ArgumentException">Thrown when <typeparamref name="T"/> has no defined values.</exception>
     /// <inheritdoc cref="Condition(Seed, Chance)"/>
     public static T NextEnum<T>(Seed seed) where T : struct, Enum
     {
-        return EnumValueProvider<T>.Normalize((uint)seed.Current);
+        T[] values = Unsafe.As<T[]>(_enumValues.GetOrAdd(typeof(T), static _ => Enum.GetValues<T>()));
+        if (values.Length == 0)
+        {
+            ThrowEmptyEnum(typeof(T));
+        }
+
+        return values[UniformRange(seed, values.Length)];
     }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="NextRotation(ref Seed)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Quaternion NextRotation() => NextRotation(ref _threadLocal);
-
-    /// <summary>
-    /// Generates a pseudo-random rotation as a quaternion.
-    /// </summary>
-    /// <returns>A <see cref="Quaternion"/> representing a rotation derived from random values.</returns>
-    /// <inheritdoc cref="NextUnitVector3(ref Seed)"/>
-    public static Quaternion NextRotation(ref Seed seed)
+    public static Quaternion NextRotation()
     {
-        Vector3 euler = (NextUnitVector3(ref seed) * 360.0f) - new Vector3(180.0f);
-        return Quaternion.CreateFromYawPitchRoll(euler.X * DegreesToRadians, euler.Y * DegreesToRadians, euler.Z * DegreesToRadians);
+        return NextRotation(ref Seed.CurrentRef);
     }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
+    /// <summary>
+    /// Generates a uniformly distributed pseudo-random rotation as a unit quaternion.
+    /// </summary>
+    /// <returns>A unit <see cref="Quaternion"/> representing a uniformly random 3D rotation.</returns>
+    /// <inheritdoc cref="NextUnitVector3(ref Seed)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Quaternion NextRotation(ref Seed seed)
+    {
+        Vector4 unit = NextUnitVector4(ref seed);
+        return new Quaternion(unit.X, unit.Y, unit.Z, unit.W);
+    }
+
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="NextUnitVector4(ref Seed)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Vector4 NextUnitVector4() => NextUnitVector4(ref _threadLocal);
+    public static Vector4 NextUnitVector4()
+    {
+        return NextUnitVector4(ref Seed.CurrentRef);
+    }
 
     /// <summary>
-    /// Generates a pseudo-random, four-dimensional vector.
+    /// Generates a uniformly distributed pseudo-random four-dimensional unit adjComponents.
     /// </summary>
-    /// <returns>A new <see cref="Vector4"/>, where each component is a random floating-point value.</returns>
+    /// <returns>A normalized <see cref="Vector4"/> with length 1.</returns>
     /// <inheritdoc cref="NextUnitVector3(ref Seed)"/>
     public static Vector4 NextUnitVector4(ref Seed seed)
     {
-        Vector4 abs = new((float)++seed, (float)++seed, (float)++seed, (float)++seed);
-        Vector4 unit = (abs * 2.0f) - Vector4.One;
-        return unit * MathF.ReciprocalSqrtEstimate(unit.LengthSquared());
+        Vector128<float> rand = Next(ref seed, 2);
+        Vector128<float> scale = ComputeUnitVector4Scale(rand);
+        Vector128<float> theta = Vector128.MultiplyAddEstimate(rand, Vector128.Create(MathF.Tau), Vector128.Create(-MathF.PI));
+        return (InterleavedSinCos(theta) * scale).AsVector4();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> ComputeUnitVector4Scale(Vector128<float> rand)
+    {
+        Vector128<float> rand2 = Vector128.ShuffleNative(rand, Vector128.Create(2));
+        Vector128<float> signMask = Vector128.Create(-1.0f, -1.0f, 1.0f, 1.0f);
+        Vector128<float> addend = Vector128.Create(1.0f, 1.0f, 0.0f, 0.0f);
+        return Vector128.Sqrt(Vector128.MultiplyAddEstimate(rand2, signMask, addend));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> InterleavedSinCos(Vector128<float> theta)
+    {
+        Vector128<float> signBit = Vector128.Create(float.NegativeZero);
+        Vector128<float> absTheta = Vector128.Abs(theta);
+        Vector128<float> gtHalfPi = Vector128.GreaterThan(absTheta, Vector128.Create(MathF.PI * 0.5f));
+        Vector128<float> cosSign = gtHalfPi & signBit;
+        Vector128<float> reflectedAbs = Vector128.Create(MathF.PI) - absTheta;
+        Vector128<float> x = Vector128.ConditionalSelect(gtHalfPi, reflectedAbs, absTheta) | (theta & signBit);
+        Vector128<float> x2 = x * x;
+        return Vector128.ZipLower(x * ComputeSinPolynomial(x2), ComputeCosPolynomial(x2) ^ cosSign);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> ComputeCosPolynomial(Vector128<float> x2)
+    {
+        Vector128<float> cos = Vector128.Create(-0.0013602249f);
+        cos = Vector128.MultiplyAddEstimate(cos, x2, Vector128.Create(0.0416566950f));
+        cos = Vector128.MultiplyAddEstimate(cos, x2, Vector128.Create(-0.499999053f));
+        return Vector128.MultiplyAddEstimate(cos, x2, Vector128.Create(1.0f));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> ComputeSinPolynomial(Vector128<float> x2)
+    {
+        Vector128<float> s = Vector128.Create(-0.0001950727f);
+        s = Vector128.MultiplyAddEstimate(s, x2, Vector128.Create(0.0083320758f));
+        s = Vector128.MultiplyAddEstimate(s, x2, Vector128.Create(-0.166666567f));
+        return Vector128.MultiplyAddEstimate(s, x2, Vector128.Create(1.0f));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Next(ref Seed seed, int outputIndex)
+    {
+        Vector128<uint> lcgMultVec = Vector128.Create(LcgMult,
+            unchecked(LcgMult * LcgMult),
+            unchecked(LcgMult * LcgMult * LcgMult),
+            unchecked(LcgMult * LcgMult * LcgMult * LcgMult));
+        Vector128<uint> lcgIncVec = Vector128.Create(LcgInc,
+            unchecked(LcgInc * (LcgMult + 1U)),
+            unchecked(LcgInc * (LcgMult * LcgMult + LcgMult + 1U)),
+            unchecked(LcgInc * (LcgMult * LcgMult * LcgMult + LcgMult * LcgMult + LcgMult + 1U)));
+        Vector128<uint> lcgState = Vector128.Create((uint)seed) * lcgMultVec + lcgIncVec;
+        seed = (Seed)lcgState.GetElement(outputIndex);
+        return (lcgState >>> 9 | Vector128.Create(0x3F800000U)).AsSingle() - Vector128<float>.One;
     }
 
     /// <summary>
-    /// Generates a pseudo-random, three-dimensional vector.
+    /// Generates a pseudo-random, three-dimensional adjComponents.
     /// </summary>
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="NextUnitVector3(ref Seed)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Vector3 NextUnitVector3() => NextUnitVector3(ref _threadLocal);
+    public static Vector3 NextUnitVector3()
+    {
+        return NextUnitVector3(ref Seed.CurrentRef);
+    }
 
     /// <summary>
-    /// Generates a pseudo-random, three-dimensional vector.
+    /// Generates a uniformly distributed pseudo-random three-dimensional unit adjComponents.
     /// </summary>
     /// <remarks>
-    /// This method may advance the value of the specified <paramref name="seed"/> to the 
-    /// next state in the sequence.
+    /// This method advances the value of the specified <paramref name="seed"/> to the 
+    /// next value in the sequence.
     /// </remarks>
-    /// <returns>
-    /// A new <see cref="Vector3"/>, where each component is a random floating-point value. 
-    /// The vector is normalized to ensure it has a length of 1.
-    /// </returns>
+    /// <returns>A normalized <see cref="Vector3"/> with length 1.</returns>
     /// <inheritdoc cref="Condition(Seed, Chance)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector3 NextUnitVector3(ref Seed seed)
     {
-        Vector3 unit = (new Vector3((float)++seed, (float)++seed, (float)++seed) * 2.0f) - Vector3.One;
-        float invLength = MathF.ReciprocalSqrtEstimate(unit.LengthSquared());
-        return unit * invLength;
+        float z = ToSignedRange((float)seed++);
+        float theta = (float)seed++ * TwoPi;
+        float radius = MathF.Sqrt(MathF.Max(0.0f, 1.0f - z * z));
+        (float sin, float cos) = MathF.SinCos(theta);
+        return new Vector3(radius * cos, radius * sin, z);
     }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="NextUnitVector2(ref Seed)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Vector2 NextUnitVector2() => NextUnitVector2(ref _threadLocal);
-
-    /// <summary>
-    /// Generates a pseudo-random, two-dimensional vector.
-    /// </summary>
-    /// <returns>
-    /// A new <see cref="Vector2"/>, where each component is a random floating-point value. 
-    /// The vector is normalized to ensure it has a length of 1.
-    /// </returns>
-    /// <inheritdoc cref="NextUnitVector3(ref Seed)"/>
-    public static Vector2 NextUnitVector2(ref Seed seed)
+    public static Vector2 NextUnitVector2()
     {
-        Vector2 unit = (new Vector2((float)++seed, (float)++seed) * 2.0f) - Vector2.One;
-        float invLength = MathF.ReciprocalSqrtEstimate(unit.LengthSquared());
-        return unit * invLength;
+        return NextUnitVector2(ref Seed.CurrentRef);
     }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
+    /// <summary>
+    /// Generates a uniformly distributed pseudo-random two-dimensional unit adjComponents.
+    /// </summary>
+    /// <returns>A normalized <see cref="Vector2"/> with length 1.</returns>
+    /// <inheritdoc cref="NextUnitVector3(ref Seed)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector2 NextUnitVector2(ref Seed seed)
+    {
+        (float sin, float cos) = MathF.SinCos((float)seed++ * TwoPi);
+        return new Vector2(cos, sin);
+    }
+
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="NextUnitCircleVector2(Seed, float)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Vector2 NextUnitCircleVector2(float radius = 1.0f) => NextUnitCircleVector2(++_threadLocal, radius);
+    public static Vector2 NextUnitCircleVector2(float radius = 1.0f)
+    {
+        return NextUnitCircleVector2(Seed.Current, radius);
+    }
 
     /// <summary>
     /// Generates a random <see cref="Vector2"/> point on a circle of a given radius.
@@ -187,15 +294,20 @@ public static class Randomizer
     /// <returns>A random <see cref="Vector2"/>.</returns>
     /// <inheritdoc cref="Condition(Seed, Chance)"/>
     /// <param name="seed"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector2 NextUnitCircleVector2(Seed seed, float radius = 1.0f)
     {
-        float randomRadian = (float)seed * TwoPi;
-        return new Vector2(MathF.Cos(randomRadian) * radius, MathF.Sin(randomRadian) * radius);
+        (float sin, float cos) = MathF.SinCos((float)seed * TwoPi);
+        return new Vector2(radius) * new Vector2(cos, sin);
     }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="Choose{T}(Seed, ReadOnlySpan{T})"/>
-    public static T Choose<T>(ReadOnlySpan<T> items) => Choose(++_threadLocal, items);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static T Choose<T>(ReadOnlySpan<T> items)
+    {
+        return Choose(Seed.Current, items);
+    }
 
     /// <summary>
     /// Selects a <typeparamref name="T"/> from <paramref name="items"/> using 
@@ -207,23 +319,27 @@ public static class Randomizer
     /// <exception cref="ArgumentException">Thrown when the <paramref name="items"/> collection is empty.</exception>
     /// <inheritdoc cref="NextUnitVector3(ref Seed)"/>
     /// <param name="seed"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T Choose<T>(Seed seed, ReadOnlySpan<T> items)
     {
         ThrowIfNullOrEmpty(items);
         return items[UniformRange(seed, items.Length)];
     }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="Choose{T}(Seed, IList{T})"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T Choose<T>(IList<T> items) => Choose(++_threadLocal, items);
+    public static T Choose<T>(IList<T> items)
+    {
+        return Choose(Seed.Current, items);
+    }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="Choose{T}(Seed, IList{T}, int, int)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T Choose<T>(IList<T> items, int offset, int length)
     {
-        return Choose(++_threadLocal, items, offset, length);
+        return Choose(Seed.Current, items, offset, length);
     }
 
     /// <param name="offset">
@@ -239,17 +355,19 @@ public static class Randomizer
     /// <param name="items"/>
     /// <exception cref="ArgumentNullException">Thrown when the <paramref name="items"/> collection is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when the offset and length are out of bounds.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T Choose<T>(Seed seed, IList<T> items, int offset, int length)
     {
         ThrowIfNullOrEmpty(items, out int count);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)offset, (uint)count);
-        int end = count - offset;
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)length, (uint)end);
-        return items[UniformRange(seed, end, offset)];
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(length);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(length, count - offset);
+        return items[UniformRange(seed, offset + length, offset)];
     }
 
     /// <inheritdoc cref="Choose{T}(Seed, ReadOnlySpan{T})"/>
     /// <exception cref="ArgumentNullException">Thrown when the <paramref name="items"/> collection is <see langword="null"/>.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T Choose<T>(Seed seed, IList<T> items)
     {
         ThrowIfNullOrEmpty(items, out int count);
@@ -258,24 +376,32 @@ public static class Randomizer
 
     /// <inheritdoc cref="Choose{T}(IList{T})"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T Choose<T>(IReadOnlyList<T> items) => Choose(++_threadLocal, items);
+    public static T Choose<T>(IReadOnlyList<T> items)
+    {
+        return Choose(Seed.Current, items);
+    }
 
     /// <inheritdoc cref="Choose{T}(IList{T}, int, int)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T Choose<T>(IReadOnlyList<T> items, int offset, int length) => Choose(++_threadLocal, items, offset, length);
+    public static T Choose<T>(IReadOnlyList<T> items, int offset, int length)
+    {
+        return Choose(Seed.Current, items, offset, length);
+    }
 
     /// <inheritdoc cref="Choose{T}(Seed, IList{T}, int, int)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T Choose<T>(Seed seed, IReadOnlyList<T> items, int offset, int length)
     {
         ThrowIfNullOrEmpty(items, out int count);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)offset, (uint)count);
-        int end = count - offset;
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)length, (uint)end);
-        return items[UniformRange(seed, end, offset)];
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(length);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(length, count - offset);
+        return items[UniformRange(seed, offset + length, offset)];
     }
 
     /// <inheritdoc cref="Choose{T}(Seed, ReadOnlySpan{T})"/>
     /// <exception cref="ArgumentNullException">Thrown when the <paramref name="items"/> collection is <see langword="null"/>.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T Choose<T>(Seed seed, IReadOnlyList<T> items)
     {
         ThrowIfNullOrEmpty(items, out int count);
@@ -285,7 +411,10 @@ public static class Randomizer
     /// <inheritdoc cref="Condition(Seed, Chance)"/>
     /// <inheritdoc cref="NextInteger()"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static bool Condition(Chance chance = Chance.Even) => Condition(++_threadLocal, chance);
+    public static bool Condition(Chance chance = Chance.Even)
+    {
+        return Condition(Seed.Current, chance);
+    }
 
     /// <summary>
     /// Evaluates a probabilistic condition based on the specified <paramref name="chance"/>.
@@ -294,59 +423,93 @@ public static class Randomizer
     /// The probability of the condition being <see langword="true"/>. 
     /// Defaults to <see cref="Chance.Even"/> if not specified.
     /// </param>
-    /// <param name="seed">The <see cref="Seed"/> instance to use for generating the random value.</param>
+    /// <param name="seed">The <see cref="Seed"/> instance to use for generating the random factor.</param>
     /// <returns>
     /// <see langword="true"/> if the condition is met according to the evaluated chance; 
     /// otherwise, <see langword="false"/>.
     /// </returns>
-    public static bool Condition(Seed seed, Chance chance = Chance.Even) => unchecked((uint)seed.Current) < (uint)chance;
-
-    /// <inheritdoc cref="Fluctuate{T}(Seed, T, T)"/>
-    /// <inheritdoc cref="NextInteger()"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T Fluctuate<T>(T value, T maxDeviation) where T : INumberBase<T> => Fluctuate(++_threadLocal, value, maxDeviation);
-
-    /// <summary>
-    /// Applies a random fluctuation to the specified value within the range defined by the maximum deviation.
-    /// </summary>
-    /// <param name="value">The base value to which the random fluctuation will be applied.</param>
-    /// <param name="maxDeviation">The maximum allowable deviation from the base value. Determines the range within which the value may fluctuate.</param>
-    /// <returns>A value that is randomly adjusted from the original value by an amount within the specified maximum deviation.</returns>
-    /// <typeparam name="T">Specifies the numeric type of the value and maximum deviation. Must implement <see cref="INumberBase{TSelf}"/>.</typeparam>
-    /// <inheritdoc cref="Condition(Seed, Chance)"/>
-    /// <param name="seed"/>
-    public static T Fluctuate<T>(Seed seed, T value, T maxDeviation) where T : INumberBase<T>
+    public static bool Condition(Seed seed, Chance chance = Chance.Even)
     {
-        float factor = ToSignedRange((float)seed);
-        return value + (T.CreateTruncating(factor) * maxDeviation);
+        return (chance == Chance.Certain) | ((uint)seed.Value < (uint)chance);
     }
 
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
+    /// <inheritdoc cref="Fluctuate(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float Fluctuate(float value, float maxDeviation)
+    {
+        return Fluctuate(Seed.Current, value, maxDeviation);
+    }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
+    /// <summary>
+    /// Applies a random fluctuation to the specified factor within the range defined by the maximum deviation.
+    /// </summary>
+    /// <param name="value">The base factor to which the random fluctuation will be applied.</param>
+    /// <param name="maxDeviation">The maximum allowable deviation from the base factor. Determines the range within which the factor may fluctuate.</param>
+    /// <returns>A factor that is randomly adjusted from the original factor by an amount within the specified maximum deviation.</returns>
+    /// <inheritdoc cref="Condition(Seed, Chance)"/>
+    /// <param name="seed"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float Fluctuate(Seed seed, float value, float maxDeviation)
+    {
+        return Fluctuate((float)seed, value, maxDeviation);
+    }
+
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
+    /// <inheritdoc cref="Fluctuate(Seed, double, double)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double Fluctuate(double value, double maxDeviation)
+    {
+        return Fluctuate(Seed.Current, value, maxDeviation);
+    }
+
+    /// <inheritdoc cref="Fluctuate(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double Fluctuate(Seed seed, double value, double maxDeviation)
+    {
+        return Fluctuate(ToDouble(seed), value, maxDeviation);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static T Fluctuate<T>(T factor, T value, T maxDeviation) where T : struct, IFloatingPointIeee754<T>
+    {
+        return T.FusedMultiplyAdd(ToSignedRange(factor), maxDeviation, value);
+    }
+
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="Shuffle{T}(Span{T}, ref Seed)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void Shuffle<T>(this Span<T> items) => Shuffle(items, ref _threadLocal);
+    public static void Shuffle<T>(this Span<T> items)
+    {
+        Shuffle(items, ref Seed.CurrentRef);
+    }
 
     /// <summary>
     /// Randomly rearranges the elements within the specified collection in place.
     /// </summary>
     /// <typeparam name="T">The type of elements contained in the collection.</typeparam>
-    /// <param name="items">A span of items to shuffle. The span must contain at least one element.</param>
+    /// <param name="items">A span of items to shuffle.</param>
     /// <returns/>
     /// <inheritdoc cref="NextUnitVector3(ref Seed)"/>
     /// <param name="seed"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Shuffle<T>(this Span<T> items, ref Seed seed)
     {
+        ref T first = ref MemoryMarshal.GetReference(items);
         for (int i = items.Length - 1; i > 0; i--)
         {
-            int j = UniformRange(++seed, i + 1);
-            (items[i], items[j]) = (items[j], items[i]);
+            int j = UniformRange(seed++, i + 1);
+            (Unsafe.Add(ref first, i), Unsafe.Add(ref first, j)) = (Unsafe.Add(ref first, j), Unsafe.Add(ref first, i));
         }
     }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="Shuffle{T}(IList{T}, ref Seed)"/>
-    public static void Shuffle<T>(this IList<T> items) => Shuffle(items, ref _threadLocal);
+    public static void Shuffle<T>(this IList<T> items)
+    {
+        Shuffle(items, ref Seed.CurrentRef);
+    }
 
     /// <inheritdoc cref="Shuffle{T}(Span{T})"/>
     /// <returns/>
@@ -358,190 +521,378 @@ public static class Randomizer
         ArgumentNullException.ThrowIfNull(items);
         for (int i = items.Count - 1; i > 0; i--)
         {
-            int j = UniformRange(++seed, i + 1);
+            int j = UniformRange(seed++, i + 1);
             (items[i], items[j]) = (items[j], items[i]);
         }
     }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
-    /// <inheritdoc cref="UniformRange{T}(Seed, T, T)"/>
-    public static T UniformRange<T>(T min, T max) where T : IFloatingPoint<T>
+    /// <inheritdoc cref="Shuffle{T}(IList{T}, ref Seed)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Shuffle<T>(this List<T> items)
     {
-        return UniformRange(++_threadLocal, max, min);
+        Shuffle(items, ref Seed.CurrentRef);
+    }
+
+    /// <inheritdoc cref="Shuffle{T}(IList{T}, ref Seed)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Shuffle<T>(this List<T> items, ref Seed seed)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        Shuffle(CollectionsMarshal.AsSpan(items), ref seed);
+    }
+
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
+    /// <inheritdoc cref="UniformRange(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float UniformRange(float min, float max)
+    {
+        return UniformRange(Seed.Current, max, min);
     }
 
     /// <summary>
-    /// Generates a random <typeparamref name="T"/> that is uniformly distributed within the specified range.
+    /// Generates a random number that is uniformly distributed within the specified range.
     /// </summary>
-    /// <typeparam name="T">
-    /// The type of the values defining the range. 
-    /// Must implement <see cref="INumberBase{TSelf}"/>.
-    /// </typeparam>
     /// <param name="min">
     /// The inclusive lower bound of the range. 
-    /// The generated value will be greater than or equal to this value.
+    /// The generated factor will be greater than or equal to this factor.
     /// </param>
     /// <param name="max">
     /// The exclusive upper bound of the range. 
-    /// The generated value will be less than this value.
+    /// The generated factor will be less than this factor.
     /// </param>
     /// <returns>
-    /// A random <typeparamref name="T"/> that is greater than or equal to <paramref name="min"/> 
+    /// A random number that is greater than or equal to <paramref name="min"/> 
     /// and less than <paramref name="max"/>.
     /// </returns>
     /// <inheritdoc cref="Condition(Seed, Chance)"/>
     /// <param name="seed"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T UniformRange<T>(Seed seed, T max, T min = default) where T : IFloatingPoint<T>
+    public static float UniformRange(Seed seed, float max, float min = default)
     {
-        return Range(min, max, T.CreateTruncating((float)seed));
+        return Range((float)seed, min, max);
     }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="UniformRange(Seed, int, int)"/>
-    public static int UniformRange(int max, int min = default) => UniformRange(++_threadLocal, max, min);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int UniformRange(int max, int min = default)
+    {
+        return UniformRange(Seed.Current, max, min);
+    }
 
-    /// <summary>
-    /// Generates a pseudo-random integer that is uniformly distributed within the specified range.
-    /// </summary>
-    /// <returns>An integer greater than or equal to <paramref name="min"/> and less than <paramref name="max"/>.</returns>
     /// <exception cref="ArgumentOutOfRangeException">Thrown if <paramref name="min"/> is greater than or equal to <paramref name="max"/>.</exception>
-    /// <inheritdoc cref="UniformRange{T}(Seed, T, T)"/>
+    /// <inheritdoc cref="UniformRange(Seed, float, float)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int UniformRange(Seed seed, int max, int min = default)
     {
-        uint randomValue = unchecked((uint)seed.Current);
-        return UniformRange(randomValue, min, max, 32);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(min, max);
+        ulong width = (ulong)((long)max - min);
+        ulong offset = (unchecked((uint)(int)seed) * width) >> 32;
+        return unchecked((int)(min + (long)offset));
     }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
-    /// <inheritdoc cref="UniformRange(ref Seed, long, long)"/>
-    public static long UniformRange(long max, long min = default) => UniformRange(ref _threadLocal, max, min);
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
+    /// <inheritdoc cref="UniformRange(Seed, uint, uint)"/>
+    public static uint UniformRange(uint max, uint min = default)
+    {
+        return UniformRange(Seed.Current, max, min);
+    }
 
+    /// <exception cref="ArgumentOutOfRangeException">Thrown if <paramref name="min"/> is greater than or equal to <paramref name="max"/>.</exception>
+    /// <inheritdoc cref="UniformRange(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static uint UniformRange(Seed seed, uint max, uint min = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(min, max);
+        ulong width = max - min;
+        ulong offset = ((uint)seed * width) >> 32;
+        return min + (uint)offset;
+    }
+
+    /// <inheritdoc cref="UniformRange(int, int)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ulong UniformRange(ulong max, ulong min = default)
+    {
+        return UniformRange(ref Seed.CurrentRef, max, min);
+    }
+
+    /// <remarks>
+    /// This method may advance the factor of the specified <paramref name="seed"/> to the 
+    /// next factor in the sequence.
+    /// </remarks>
     /// <inheritdoc cref="UniformRange(Seed, int, int)"/>
-    /// <inheritdoc cref="NextUnitVector2(ref Seed)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ulong UniformRange(ref Seed seed, ulong max, ulong min = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(min, max);
+        UInt128 width = max - min;
+        UInt128 offset = ((ulong)NextLong(ref seed) * width) >> 64;
+        return min + (ulong)offset;
+    }
+
+    /// <inheritdoc cref="UniformRange(int, int)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static long UniformRange(long max, long min = default)
+    {
+        return UniformRange(ref Seed.CurrentRef, max, min);
+    }
+
+    /// <remarks>
+    /// This method may advance the factor of the specified <paramref name="seed"/> to the 
+    /// next factor in the sequence.
+    /// </remarks>
+    /// <inheritdoc cref="UniformRange(Seed, int, int)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long UniformRange(ref Seed seed, long max, long min = default)
     {
-        ulong randomValue = unchecked((ulong)NextLong(ref seed));
-        return UniformRange(randomValue, min, max, 64);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(min, max);
+        UInt128 width = (UInt128)((Int128)max - min);
+        UInt128 offset = (unchecked((ulong)NextLong(ref seed)) * width) >> 64;
+        return unchecked((long)(min + (Int128)offset));
     }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
-    /// <inheritdoc cref="UniformRange(Seed, short, short)"/>
-    public static short UniformRange(short max, short min = default) => UniformRange(++_threadLocal, max, min);
+    /// <inheritdoc cref="UniformRange(int, int)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static short UniformRange(short max, short min = default)
+    {
+        return UniformRange(Seed.Current, max, min);
+    }
 
     /// <inheritdoc cref="UniformRange(Seed, int, int)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static short UniformRange(Seed seed, short max, short min = default)
     {
-        ushort randomValue = unchecked((ushort)(short)seed);
-        return UniformRange(randomValue, min, max, 16);
+        return (short)UniformRange(seed, (int)max, min);
     }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
+    /// <inheritdoc cref="UniformRange(Seed, int, int)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ushort UniformRange(ushort max, ushort min = default)
+    {
+        return UniformRange(Seed.Current, max, min);
+    }
+
+    /// <inheritdoc cref="UniformRange(Seed, int, int)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ushort UniformRange(Seed seed, ushort max, ushort min = default)
+    {
+        return (ushort)UniformRange(seed, (uint)max, min);
+    }
+
+    /// <inheritdoc cref="UniformRange(int, int)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static sbyte UniformRange(sbyte max, sbyte min = default)
+    {
+        return UniformRange(Seed.Current, max, min);
+    }
+
+    /// <inheritdoc cref="UniformRange(Seed, int, int)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static sbyte UniformRange(Seed seed, sbyte max, sbyte min = default)
+    {
+        return (sbyte)UniformRange(seed, (int)max, min);
+    }
+
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="UniformRange(Seed, byte, byte)"/>
-    public static byte UniformRange(byte max, byte min = default) => UniformRange(++_threadLocal, max, min);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static byte UniformRange(byte max, byte min = default)
+    {
+        return UniformRange(Seed.Current, max, min);
+    }
 
     /// <inheritdoc cref="UniformRange(Seed, int, int)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static byte UniformRange(Seed seed, byte max, byte min = default)
     {
-        byte randomValue = (byte)seed;
-        return UniformRange<byte, ushort>(randomValue, min, max, 8);
+        return (byte)UniformRange(seed, (uint)max, min);
+    }
+
+    /// <inheritdoc cref="MedianBiasedRange(float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double MedianBiasedRange(double min, double max)
+    {
+        return MedianBiasedRange(Seed.Current, min, max);
+    }
+
+    /// <inheritdoc cref="UniformRange(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double MedianBiasedRange(Seed seed, double min, double max)
+    {
+        return MedianBiasedRange(ToDouble(seed), min, max, 0.5);
+    }
+
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
+    /// <inheritdoc cref="MedianBiasedRange(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float MedianBiasedRange(float min, float max)
+    {
+        return MedianBiasedRange(Seed.Current, min, max);
+    }
+
+    /// <summary>
+    /// Generates a random number that is biased towards the median of the specified range.
+    /// </summary>
+    /// <inheritdoc cref="UniformRange(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float MedianBiasedRange(Seed seed, float min, float max)
+    {
+        return MedianBiasedRange((float)seed, min, max, 0.5f);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static TValue UniformRange<TValue, TWidened>(TWidened random, TValue min, TValue max, int shift)
-        where TValue : struct, IBinaryInteger<TValue>
-        where TWidened : struct, IBinaryInteger<TWidened>
+    private static T MedianBiasedRange<T>(T factor, T min, T max, T half) where T : struct, IFloatingPointIeee754<T>
+    {
+        T signed = ToSignedRange(factor);
+        return Range(T.FusedMultiplyAdd(signed, T.Abs(signed), T.One) * half, min, max);
+    }
+
+    /// <inheritdoc cref="ExtremesBiasedRange(float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double ExtremesBiasedRange(double min, double max)
+    {
+        return ExtremesBiasedRange(Seed.Current, min, max);
+    }
+
+    /// <inheritdoc cref="ExtremesBiasedRange(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double ExtremesBiasedRange(Seed seed, double min, double max)
+    {
+        return ExtremesBiasedRange(ToDouble(seed), min, max, 0.5);
+    }
+
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
+    /// <inheritdoc cref="ExtremesBiasedRange(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float ExtremesBiasedRange(float min, float max)
+    {
+        return ExtremesBiasedRange(Seed.Current, min, max);
+    }
+
+    /// <summary>
+    /// Generates a random number that is biased towards the minimum and maximum of the specified range.
+    /// </summary>
+    /// <inheritdoc cref="UniformRange(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float ExtremesBiasedRange(Seed seed, float min, float max)
+    {
+        return ExtremesBiasedRange((float)seed, min, max, 0.5f);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static T ExtremesBiasedRange<T>(T factor, T min, T max, T half) where T : struct, IFloatingPointIeee754<T>
+    {
+        T signed = ToSignedRange(factor);
+        T inward = T.One - T.Abs(signed);
+        T outward = T.MultiplyAddEstimate(-inward, inward, T.One);
+        return Range((T.CopySign(outward, signed) + T.One) * half, min, max);
+    }
+
+    /// <inheritdoc cref="MaxBiasedRange(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double MaxBiasedRange(double min, double max)
+    {
+        return MaxBiasedRange(Seed.Current, min, max);
+    }
+
+    /// <inheritdoc cref="MaxBiasedRange(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double MaxBiasedRange(Seed seed, double min, double max)
+    {
+        return MaxBiasedRange(ToDouble(seed), min, max);
+    }
+
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
+    /// <inheritdoc cref="MaxBiasedRange(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float MaxBiasedRange(float min, float max)
+    {
+        return MaxBiasedRange(Seed.Current, min, max);
+    }
+
+    /// <summary>
+    /// Generates a random number that is biased towards the maximum factor of the specified range.
+    /// </summary>
+    /// <inheritdoc cref="UniformRange(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float MaxBiasedRange(Seed seed, float min, float max)
+    {
+        return MaxBiasedRange((float)seed, min, max);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static T MaxBiasedRange<T>(T factor, T min, T max) where T : struct, IFloatingPointIeee754<T>
+    {
+        T inv = T.One - factor;
+        T biased = T.MultiplyAddEstimate(-inv, inv, T.One);
+        return Range(biased, min, max);
+    }
+
+    /// <inheritdoc cref="MinBiasedRange(Seed, double, double)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double MinBiasedRange(double min, double max)
+    {
+        return MinBiasedRange(Seed.Current, min, max);
+    }
+
+    /// <inheritdoc cref="MinBiasedRange(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double MinBiasedRange(Seed seed, double min, double max)
+    {
+        return MinBiasedRange(ToDouble(seed), min, max);
+    }
+
+    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
+    /// <inheritdoc cref="MinBiasedRange(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float MinBiasedRange(float min, float max)
+    {
+        return MinBiasedRange(Seed.Current, min, max);
+    }
+
+    /// <summary>
+    /// Generates a random number that is biased towards the minimum factor of the specified range.
+    /// </summary>
+    /// <inheritdoc cref="UniformRange(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float MinBiasedRange(Seed seed, float min, float max)
+    {
+        return MinBiasedRange((float)seed, min, max);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static T MinBiasedRange<T>(T factor, T min, T max) where T : struct, IFloatingPointIeee754<T>
+    {
+        return Range(factor * factor, min, max);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static double ToDouble(Seed seed)
+    {
+        return (uint)seed * (1.0 / (1UL << 32));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static T Range<T>(T factor, T min, T max) where T : struct, IFloatingPointIeee754<T>
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(min, max);
-        TWidened range = TWidened.CreateTruncating(++max - min);
-        return min + TValue.CreateTruncating((random * range) >> shift);
+        T result = T.MultiplyAddEstimate(factor, max - min, min);
+        return result >= max ? T.BitDecrement(max) : result;
     }
 
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
-    /// <inheritdoc cref="MedianBiasedRange{T}(T, T, Seed)"/>
-    public static T MedianBiasedRange<T>(T min, T max) where T : IFloatingPoint<T>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static T ToSignedRange<T>(this T factor) where T : struct, IFloatingPointIeee754<T>
     {
-        return MedianBiasedRange(min, max, ++_threadLocal);
+        return T.MultiplyAddEstimate(factor, T.One + T.One, -T.One);
     }
-
-    /// <summary>
-    /// Generates a random <typeparamref name="T"/> that is biased towards the median of the specified range.
-    /// </summary>
-    /// <inheritdoc cref="UniformRange{T}(Seed, T, T)"/>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static T MedianBiasedRange<T>(T min, T max, Seed seed) where T : IFloatingPoint<T>
-    {
-        float s = ToSignedRange((float)seed);
-        float biasedSeed = s * MathF.Abs(s);
-        T normalizedSeed = T.CreateTruncating((biasedSeed + 1.0f) * 0.5f);
-        return Range(min, max, normalizedSeed);
-    }
-
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
-    /// <inheritdoc cref="ExtremesBiasedRange{T}(T, T, Seed)"/>
-    public static T ExtremesBiasedRange<T>(T min, T max) where T : IFloatingPoint<T> => ExtremesBiasedRange(min, max, ++_threadLocal);
-
-    /// <summary>
-    /// Generates a random <typeparamref name="T"/> that is biased towards the extremes (minimum and maximum) of the specified range.
-    /// </summary>
-    /// <inheritdoc cref="UniformRange{T}(Seed, T, T)"/>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T ExtremesBiasedRange<T>(T min, T max, Seed seed) where T : IFloatingPoint<T>
-    {
-        float s = ToSignedRange((float)seed);
-        float abs = MathF.Abs(s);
-        float outward = 1.0f - ((1.0f - abs) * (1.0f - abs));
-        float biasedSeed = MathF.CopySign(outward, s);
-        T normalizedSeed = T.CreateTruncating((biasedSeed + 1.0f) * 0.5f);
-        return Range(min, max, normalizedSeed);
-    }
-
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
-    /// <inheritdoc cref="MaxBiasedRange{T}(T, T, Seed)"/>
-    public static T MaxBiasedRange<T>(T min, T max) where T : IFloatingPoint<T> => MaxBiasedRange(min, max, ++_threadLocal);
-
-    /// <summary>
-    /// Generates a random <typeparamref name="T"/> that is biased towards the maximum value of the specified range.
-    /// </summary>
-    /// <inheritdoc cref="UniformRange{T}(Seed, T, T)"/>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T MaxBiasedRange<T>(T min, T max, Seed seed) where T : IFloatingPoint<T>
-    {
-        float factor = (float)seed;
-        return Range(max, min, T.CreateTruncating(factor * factor));
-    }
-
-    /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next state in the sequence.</remarks>
-    /// <inheritdoc cref="MinBiasedRange{T}(T, T, Seed)"/>
-    public static T MinBiasedRange<T>(T min, T max) where T : IFloatingPoint<T> => MinBiasedRange(min, max, ++_threadLocal);
-
-    /// <summary>
-    /// Generates a random <typeparamref name="T"/> that is biased towards the minimum value of the specified range.
-    /// </summary>
-    /// <inheritdoc cref="UniformRange{T}(Seed, T, T)"/>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T MinBiasedRange<T>(T min, T max, Seed seed) where T : IFloatingPoint<T>
-    {
-        float factor = (float)seed;
-        return Range(min, max, T.CreateTruncating(factor * factor));
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static T Range<T>(T min, T max, T factor) where T : IFloatingPoint<T> => min + (factor * (++max - min));
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static float ToSignedRange(this float state) => (state * 2.0f) - 1.0f;
 
     [StackTraceHidden, MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void ThrowIfNullOrEmpty<T>(ReadOnlySpan<T> items, [CallerArgumentExpression(nameof(items))] string? paramName = null)
     {
         if (items.IsEmpty)
         {
-            EmptyCollection(paramName);
+            ThrowEmptyCollection(paramName);
         }
     }
 
@@ -553,13 +904,19 @@ public static class Randomizer
         ArgumentNullException.ThrowIfNull(items);
         if (!items.TryGetNonEnumeratedCount(out count) || count == 0)
         {
-            EmptyCollection(paramName);
+            ThrowEmptyCollection(paramName);
         }
     }
 
     [DoesNotReturn, MethodImpl(MethodImplOptions.NoInlining)]
-    private static void EmptyCollection(string? paramName)
+    private static void ThrowEmptyCollection(string? paramName)
     {
         throw new ArgumentException("The collection must contain at least one item.", paramName);
+    }
+
+    [DoesNotReturn, MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowEmptyEnum(Type enumType)
+    {
+        throw new ArgumentException($"The enum type '{enumType}' must contain at least one defined value.", nameof(enumType));
     }
 }
