@@ -22,15 +22,32 @@ public struct Seed : IEquatable<Seed>,
     [ThreadStatic]
     private static Seed _current;
 
+    [ThreadStatic]
+    private static bool _initialized;
+
     /// <summary>
     /// Gets the current <see cref="Seed"/> instance for the executing thread.
     /// </summary>
     public static Seed Current
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _current != 0 ? ++_current : _current = new Seed();
+        get
+        {
+            if (!_initialized)
+            {
+                _initialized = true;
+                _current = new Seed();
+                return _current;
+            }
+
+            return ++_current;
+        }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal set => _current = value;
+        internal set
+        {
+            _current = value;
+            _initialized = true;
+        }
     }
 
     internal static ref Seed CurrentRef
@@ -38,8 +55,9 @@ public struct Seed : IEquatable<Seed>,
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get
         {
-            if (_current == 0)
+            if (!_initialized)
             {
+                _initialized = true;
                 _current = new Seed();
             }
 
@@ -279,7 +297,7 @@ public struct Seed : IEquatable<Seed>,
     }
 
     /// <summary>
-    /// Explicitly converts a <see cref="Seed"/> instance to a single-precision floating-point number in the range [0.0, 1.0].
+    /// Explicitly converts a <see cref="Seed"/> instance to a single-precision floating-point number in the range [0.0, 1.0).
     /// </summary>
     /// <param name="value">The <see cref="Seed"/> instance to convert to a <see cref="float"/>.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

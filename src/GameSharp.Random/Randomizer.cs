@@ -16,7 +16,6 @@ public static class Randomizer
     internal const uint LcgMult = 1_664_525U;
     internal const int LcgInc = 1_013_904_223;
     private const float TwoPi = 2.0f * MathF.PI;
-    private const float DegreesToRadians = MathF.PI / 180.0f;
 
     /// <summary>
     /// Gets the default <see cref="Seed"/> instance for the current thread.
@@ -56,7 +55,9 @@ public static class Randomizer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float NextGaussian(ref Seed seed, float mean = 0.0f, float standardDeviation = 1.0f)
     {
-        return mean + MathF.Sqrt(-2.0f * MathF.Log((float)seed)) * MathF.Cos(TwoPi * (float)++seed) * standardDeviation;
+        float u1 = 1.0f - (float)seed++;
+        float u2 = (float)seed++;
+        return mean + MathF.Sqrt(-2.0f * MathF.Log(u1)) * MathF.Cos(TwoPi * u2) * standardDeviation;
     }
 
     /// <summary>Generates a pseudo-random integer.</summary>
@@ -82,7 +83,9 @@ public static class Randomizer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long NextLong(ref Seed seed)
     {
-        return ((long)(int)seed << 32) | (long)(int)++seed;
+        int high = seed++;
+        uint low = (uint)seed++;
+        return ((long)high << 32) | low;
     }
 
     /// <returns>A new 16-bit signed integer set to a random factor.</returns>
@@ -104,23 +107,29 @@ public static class Randomizer
     /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="NextEnum{T}(Seed)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T NextEnum<T>() where T : unmanaged, Enum
+    public static T NextEnum<T>() where T : struct, Enum
     {
         return NextEnum<T>(Seed.Current);
     }
 
     /// <summary>
-    /// Generates a pseudo-random factor of the specified enum type.
+    /// Generates a pseudo-random value of the specified enum type.
     /// </summary>
     /// <typeparam name="T">
-    /// The enum type for which to generate a random factor. Must be an enum.
+    /// The enum type for which to generate a random value. Must be an enum.
     /// </typeparam>
-    /// <returns>A new <typeparamref name="T"/> set to a random factor.</returns>
+    /// <returns>A new <typeparamref name="T"/> set to a random value.</returns>
+    /// <exception cref="ArgumentException">Thrown when <typeparamref name="T"/> has no defined values.</exception>
     /// <inheritdoc cref="Condition(Seed, Chance)"/>
     public static T NextEnum<T>(Seed seed) where T : struct, Enum
     {
-        T[] values = Unsafe.As<T[]>(_enumValues.GetOrAdd(typeof(T), static type => Enum.GetValues<T>()));
-        return values[(uint)seed++ % (uint)values.Length];
+        T[] values = Unsafe.As<T[]>(_enumValues.GetOrAdd(typeof(T), static _ => Enum.GetValues<T>()));
+        if (values.Length == 0)
+        {
+            ThrowEmptyEnum(typeof(T));
+        }
+
+        return values[UniformRange(seed, values.Length)];
     }
 
     /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
@@ -132,26 +141,15 @@ public static class Randomizer
     }
 
     /// <summary>
-    /// Generates a pseudo-random rotation as a quaternion.
+    /// Generates a uniformly distributed pseudo-random rotation as a unit quaternion.
     /// </summary>
-    /// <returns>A <see cref="Quaternion"/> representing a rotation derived from random values.</returns>
+    /// <returns>A unit <see cref="Quaternion"/> representing a uniformly random 3D rotation.</returns>
     /// <inheritdoc cref="NextUnitVector3(ref Seed)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Quaternion NextRotation(ref Seed seed)
     {
-        if (Vector128.IsHardwareAccelerated)
-        {
-            Vector128<float> negativeHalfTurn = Vector128.Create(-180.0f);
-            Vector128<float> fullRotation = Vector128.Create(360.0f);
-            Vector128<float> degrees = Vector128.FusedMultiplyAdd(ToSingle(ref seed, 2), fullRotation, negativeHalfTurn);
-            Vector128<float> radians = degrees * DegreesToRadians;
-            return Quaternion.CreateFromYawPitchRoll(radians.GetElement(0), radians.GetElement(1), radians.GetElement(2));
-        }
-
-        float yaw = MathF.FusedMultiplyAdd((float)seed, 360.0f, -180.0f) * DegreesToRadians;
-        float pitch = MathF.FusedMultiplyAdd((float)++seed, 360.0f, -180.0f) * DegreesToRadians;
-        float roll = MathF.FusedMultiplyAdd((float)++seed, 360.0f, -180.0f) * DegreesToRadians;
-        return Quaternion.CreateFromYawPitchRoll(yaw, pitch, roll);
+        Vector4 unit = NextUnitVector4(ref seed);
+        return new Quaternion(unit.X, unit.Y, unit.Z, unit.W);
     }
 
     /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
@@ -163,21 +161,76 @@ public static class Randomizer
     }
 
     /// <summary>
-    /// Generates a pseudo-random, four-dimensional vector.
+    /// Generates a uniformly distributed pseudo-random four-dimensional unit adjComponents.
     /// </summary>
-    /// <returns>A new <see cref="Vector4"/>, where each component is a random floating-point factor.</returns>
+    /// <returns>A normalized <see cref="Vector4"/> with length 1.</returns>
     /// <inheritdoc cref="NextUnitVector3(ref Seed)"/>
-    [SkipLocalsInit, MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector4 NextUnitVector4(ref Seed seed)
     {
-        Vector128<float> cube4 = ToSingle(ref seed, 3);
-        float lenSqr = Vector128.Dot(cube4, cube4);
-        float invLen = MathF.ReciprocalSqrtEstimate(lenSqr);
-        return (cube4 * invLen).AsVector4();
+        Vector128<float> rand = Next(ref seed, 2);
+        Vector128<float> scale = ComputeUnitVector4Scale(rand);
+        Vector128<float> theta = Vector128.MultiplyAddEstimate(rand, Vector128.Create(MathF.Tau), Vector128.Create(-MathF.PI));
+        return (InterleavedSinCos(theta) * scale).AsVector4();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> ComputeUnitVector4Scale(Vector128<float> rand)
+    {
+        Vector128<float> rand2 = Vector128.ShuffleNative(rand, Vector128.Create(2));
+        Vector128<float> signMask = Vector128.Create(-1.0f, -1.0f, 1.0f, 1.0f);
+        Vector128<float> addend = Vector128.Create(1.0f, 1.0f, 0.0f, 0.0f);
+        return Vector128.Sqrt(Vector128.MultiplyAddEstimate(rand2, signMask, addend));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> InterleavedSinCos(Vector128<float> theta)
+    {
+        Vector128<float> signBit = Vector128.Create(float.NegativeZero);
+        Vector128<float> absTheta = Vector128.Abs(theta);
+        Vector128<float> gtHalfPi = Vector128.GreaterThan(absTheta, Vector128.Create(MathF.PI * 0.5f));
+        Vector128<float> cosSign = gtHalfPi & signBit;
+        Vector128<float> reflectedAbs = Vector128.Create(MathF.PI) - absTheta;
+        Vector128<float> x = Vector128.ConditionalSelect(gtHalfPi, reflectedAbs, absTheta) | (theta & signBit);
+        Vector128<float> x2 = x * x;
+        return Vector128.ZipLower(x * ComputeSinPolynomial(x2), ComputeCosPolynomial(x2) ^ cosSign);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> ComputeCosPolynomial(Vector128<float> x2)
+    {
+        Vector128<float> cos = Vector128.Create(-0.0013602249f);
+        cos = Vector128.MultiplyAddEstimate(cos, x2, Vector128.Create(0.0416566950f));
+        cos = Vector128.MultiplyAddEstimate(cos, x2, Vector128.Create(-0.499999053f));
+        return Vector128.MultiplyAddEstimate(cos, x2, Vector128.Create(1.0f));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> ComputeSinPolynomial(Vector128<float> x2)
+    {
+        Vector128<float> s = Vector128.Create(-0.0001950727f);
+        s = Vector128.MultiplyAddEstimate(s, x2, Vector128.Create(0.0083320758f));
+        s = Vector128.MultiplyAddEstimate(s, x2, Vector128.Create(-0.166666567f));
+        return Vector128.MultiplyAddEstimate(s, x2, Vector128.Create(1.0f));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Next(ref Seed seed, int outputIndex)
+    {
+        Vector128<uint> lcgMultVec = Vector128.Create(LcgMult,
+            unchecked(LcgMult * LcgMult),
+            unchecked(LcgMult * LcgMult * LcgMult),
+            unchecked(LcgMult * LcgMult * LcgMult * LcgMult));
+        Vector128<uint> lcgIncVec = Vector128.Create(LcgInc,
+            unchecked(LcgInc * (LcgMult + 1U)),
+            unchecked(LcgInc * (LcgMult * LcgMult + LcgMult + 1U)),
+            unchecked(LcgInc * (LcgMult * LcgMult * LcgMult + LcgMult * LcgMult + LcgMult + 1U)));
+        Vector128<uint> lcgState = Vector128.Create((uint)seed) * lcgMultVec + lcgIncVec;
+        seed = (Seed)lcgState.GetElement(outputIndex);
+        return (lcgState >>> 9 | Vector128.Create(0x3F800000U)).AsSingle() - Vector128<float>.One;
     }
 
     /// <summary>
-    /// Generates a pseudo-random, three-dimensional vector.
+    /// Generates a pseudo-random, three-dimensional adjComponents.
     /// </summary>
     /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="NextUnitVector3(ref Seed)"/>
@@ -188,30 +241,22 @@ public static class Randomizer
     }
 
     /// <summary>
-    /// Generates a pseudo-random, three-dimensional vector.
+    /// Generates a uniformly distributed pseudo-random three-dimensional unit adjComponents.
     /// </summary>
     /// <remarks>
-    /// This method may advance the factor of the specified <paramref name="seed"/> to the 
-    /// next factor in the sequence.
+    /// This method advances the value of the specified <paramref name="seed"/> to the 
+    /// next value in the sequence.
     /// </remarks>
-    /// <returns>
-    /// A new <see cref="Vector3"/>, where each component is a random floating-point factor. 
-    /// The vector is normalized to ensure it has a length of 1.
-    /// </returns>
+    /// <returns>A normalized <see cref="Vector3"/> with length 1.</returns>
     /// <inheritdoc cref="Condition(Seed, Chance)"/>
-    [SkipLocalsInit, MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector3 NextUnitVector3(ref Seed seed)
     {
-        if (Vector128.IsHardwareAccelerated)
-        {
-            Vector128<float> cube4 = ToSingle(ref seed, 2);
-            Vector128<float> cube3 = cube4.WithElement(3, 0.0f);
-            float lenSqr = Vector128.Dot(cube3, cube3);
-            float invLen = MathF.ReciprocalSqrtEstimate(lenSqr);
-            return (cube3 * invLen).AsVector3();
-        }
-        
-        return new Vector3((float)seed, (float)++seed, (float)++seed);
+        float z = ToSignedRange((float)seed++);
+        float theta = (float)seed++ * TwoPi;
+        float radius = MathF.Sqrt(MathF.Max(0.0f, 1.0f - z * z));
+        (float sin, float cos) = MathF.SinCos(theta);
+        return new Vector3(radius * cos, radius * sin, z);
     }
 
     /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
@@ -223,17 +268,16 @@ public static class Randomizer
     }
 
     /// <summary>
-    /// Generates a pseudo-random, two-dimensional vector.
+    /// Generates a uniformly distributed pseudo-random two-dimensional unit adjComponents.
     /// </summary>
-    /// <returns>
-    /// A new <see cref="Vector2"/>, where each component is a random floating-point factor. 
-    /// The vector is normalized to ensure it has a length of 1.
-    /// </returns>
+    /// <returns>A normalized <see cref="Vector2"/> with length 1.</returns>
     /// <inheritdoc cref="NextUnitVector3(ref Seed)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector2 NextUnitVector2(ref Seed seed)
     {
-        return new Vector2((float)seed, (float)++seed);
+        float angle = (float)seed++ * TwoPi;
+        (float sin, float cos) = MathF.SinCos(angle);
+        return new Vector2(cos, sin);
     }
 
     /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
@@ -317,9 +361,9 @@ public static class Randomizer
     {
         ThrowIfNullOrEmpty(items, out int count);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)offset, (uint)count);
-        int end = count - offset;
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)length, (uint)end);
-        return items[UniformRange(seed, end, offset)];
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(length);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(length, count - offset);
+        return items[UniformRange(seed, offset + length, offset)];
     }
 
     /// <inheritdoc cref="Choose{T}(Seed, ReadOnlySpan{T})"/>
@@ -351,9 +395,9 @@ public static class Randomizer
     {
         ThrowIfNullOrEmpty(items, out int count);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)offset, (uint)count);
-        int end = count - offset;
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)length, (uint)end);
-        return items[UniformRange(seed, end, offset)];
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(length);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(length, count - offset);
+        return items[UniformRange(seed, offset + length, offset)];
     }
 
     /// <inheritdoc cref="Choose{T}(Seed, ReadOnlySpan{T})"/>
@@ -388,7 +432,7 @@ public static class Randomizer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool Condition(Seed seed, Chance chance = Chance.Even)
     {
-        return (uint)seed.Value < (uint)chance;
+        return chance != Chance.Impossible && (chance == Chance.Certain || (uint)seed.Value < (uint)chance);
     }
 
     /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
@@ -425,7 +469,7 @@ public static class Randomizer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double Fluctuate(Seed seed, double value, double maxDeviation)
     {
-        return Fluctuate((float)seed, value, maxDeviation);
+        return Fluctuate(ToDouble(seed), value, maxDeviation);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -446,7 +490,7 @@ public static class Randomizer
     /// Randomly rearranges the elements within the specified collection in place.
     /// </summary>
     /// <typeparam name="T">The type of elements contained in the collection.</typeparam>
-    /// <param name="items">A span of items to shuffle. The span must contain at least one element.</param>
+    /// <param name="items">A span of items to shuffle.</param>
     /// <returns/>
     /// <inheritdoc cref="NextUnitVector3(ref Seed)"/>
     /// <param name="seed"/>
@@ -486,6 +530,21 @@ public static class Randomizer
     /// <inheritdoc cref="Shuffle{T}(IList{T}, ref Seed)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Shuffle<T>(this T[] items)
+    {
+        Shuffle(items, ref Seed.CurrentRef);
+    }
+
+    /// <inheritdoc cref="Shuffle{T}(IList{T}, ref Seed)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Shuffle<T>(this T[] items, ref Seed seed)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        Shuffle(items.AsSpan(), ref seed);
+    }
+
+    /// <inheritdoc cref="Shuffle{T}(IList{T}, ref Seed)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Shuffle<T>(this List<T> items)
     {
         Shuffle(items, ref Seed.CurrentRef);
     }
@@ -560,7 +619,10 @@ public static class Randomizer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static uint UniformRange(Seed seed, uint max, uint min = default)
     {
-        return NonNegativeRange((uint)seed, min, max);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(min, max);
+        ulong width = max - min;
+        ulong offset = ((uint)seed * width) >> 32;
+        return min + (uint)offset;
     }
 
     /// <inheritdoc cref="UniformRange(int, int)"/>
@@ -578,7 +640,10 @@ public static class Randomizer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong UniformRange(ref Seed seed, ulong max, ulong min = default)
     {
-        return NonNegativeRange((ulong)NextLong(ref seed), min, max);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(min, max);
+        UInt128 width = max - min;
+        UInt128 offset = ((ulong)NextLong(ref seed) * width) >> 64;
+        return min + (ulong)offset;
     }
 
     /// <inheritdoc cref="UniformRange(int, int)"/>
@@ -628,7 +693,7 @@ public static class Randomizer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ushort UniformRange(Seed seed, ushort max, ushort min = default)
     {
-        return NonNegativeRange((ushort)seed, min, max);
+        return (ushort)UniformRange(seed, (uint)max, min);
     }
 
     /// <inheritdoc cref="UniformRange(int, int)"/>
@@ -657,7 +722,7 @@ public static class Randomizer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static byte UniformRange(Seed seed, byte max, byte min = default)
     {
-        return NonNegativeRange((byte)seed, min, max);
+        return (byte)UniformRange(seed, (uint)max, min);
     }
 
     /// <inheritdoc cref="MedianBiasedRange(float, float)"/>
@@ -671,7 +736,7 @@ public static class Randomizer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double MedianBiasedRange(Seed seed, double min, double max)
     {
-        return MedianBiasedRange((float)seed, min, max, 0.5);
+        return MedianBiasedRange(ToDouble(seed), min, max, 0.5);
     }
 
     /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
@@ -710,7 +775,7 @@ public static class Randomizer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double ExtremesBiasedRange(Seed seed, double min, double max)
     {
-        return ExtremesBiasedRange((float)seed, min, max, 0.5);
+        return ExtremesBiasedRange(ToDouble(seed), min, max, 0.5);
     }
 
     /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
@@ -736,8 +801,8 @@ public static class Randomizer
     {
         T signed = ToSignedRange(factor);
         T inward = T.One - T.Abs(signed);
-        T outward = T.FusedMultiplyAdd(inward, inward, -T.One);
-        return Range(min, max, (T.CopySign(outward, signed) + T.One) * half);
+        T outward = T.FusedMultiplyAdd(-inward, inward, T.One);
+        return Range((T.CopySign(outward, signed) + T.One) * half, min, max);
     }
 
     /// <inheritdoc cref="MaxBiasedRange(Seed, float, float)"/>
@@ -751,7 +816,7 @@ public static class Randomizer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double MaxBiasedRange(Seed seed, double min, double max)
     {
-        return MaxBiasedRange((float)seed, min, max);
+        return MaxBiasedRange(ToDouble(seed), min, max);
     }
 
     /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
@@ -776,22 +841,30 @@ public static class Randomizer
     private static T MaxBiasedRange<T>(T factor, T min, T max) where T : struct, IFloatingPointIeee754<T>
     {
         T inv = T.One - factor;
-        T biased = T.FusedMultiplyAdd(inv, inv, -T.One);
-        return Range(max, min, biased);
+        T biased = T.FusedMultiplyAdd(-inv, inv, T.One);
+        return Range(biased, min, max);
+    }
+
+    /// <inheritdoc cref="MinBiasedRange(Seed, double, double)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double MinBiasedRange(double min, double max)
+    {
+        return MinBiasedRange(Seed.Current, min, max);
     }
 
     /// <inheritdoc cref="MinBiasedRange(Seed, float, float)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double MinBiasedRange(Seed seed, double min, double max)
     {
-        return MinBiasedRange((float)seed, min, max);
+        return MinBiasedRange(ToDouble(seed), min, max);
     }
 
     /// <remarks>This method may advance the local <see cref="Seed"/> for the current thread to the next factor in the sequence.</remarks>
     /// <inheritdoc cref="MinBiasedRange(Seed, float, float)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float MinBiasedRange(float min, float max)
     {
-        return MinBiasedRange(min, max, Seed.Current);
+        return MinBiasedRange(Seed.Current, min, max);
     }
 
     /// <summary>
@@ -811,34 +884,17 @@ public static class Randomizer
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static unsafe T NonNegativeRange<T>(T value, T min, T max) where T : unmanaged, IUnsignedNumber<T>, IBinaryInteger<T>
+    private static double ToDouble(Seed seed)
     {
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(min, max);
-        return min + ((value * (max + T.One - min)) >> (sizeof(T) * 8));
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<float> ToSingle(ref Seed seed, int outputIndex)
-    {
-        Vector128<uint> lcgMultVec = Vector128.Create(LcgMult, 
-            unchecked(LcgMult * LcgMult), 
-            unchecked(LcgMult * LcgMult * LcgMult),
-            unchecked(LcgMult * LcgMult * LcgMult * LcgMult));
-        Vector128<uint> lcgIncVec = Vector128.Create(LcgInc,
-            unchecked(LcgInc * (LcgMult + 1U)),
-            unchecked(LcgInc * (LcgMult * LcgMult + LcgMult + 1U)),
-            unchecked(LcgInc * (LcgMult * LcgMult * LcgMult + LcgMult * LcgMult + LcgMult + 1U)));
-        Vector128<uint> lcgState = Vector128.Create((uint)seed) * lcgMultVec + lcgIncVec;
-        seed = (Seed)lcgState.GetElement(outputIndex);
-        Vector128<float> bias = (lcgState >>> 9 | Vector128.Create(0x3F800000U)).AsSingle();
-        return Vector128.FusedMultiplyAdd(bias, Vector128.Create(2.0f), Vector128.Create(-3.0f));
+        return (uint)seed * (1.0 / (1UL << 32));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static T Range<T>(T factor, T min, T max) where T : struct, IFloatingPointIeee754<T>
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(min, max);
-        return T.FusedMultiplyAdd(factor, max + T.One - min, min);
+        T result = T.FusedMultiplyAdd(factor, max - min, min);
+        return result >= max ? T.BitDecrement(max) : result;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -872,5 +928,11 @@ public static class Randomizer
     private static void ThrowEmptyCollection(string? paramName)
     {
         throw new ArgumentException("The collection must contain at least one item.", paramName);
+    }
+
+    [DoesNotReturn, MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowEmptyEnum(Type enumType)
+    {
+        throw new ArgumentException($"The enum type '{enumType}' must contain at least one defined value.", nameof(enumType));
     }
 }
