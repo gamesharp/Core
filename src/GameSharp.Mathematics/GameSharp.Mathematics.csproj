@@ -15,7 +15,7 @@
     <PackageTags>gamedev;mathematics;math;simd;intrinsics;vector;graphics;color;performance;dotnet;csharp</PackageTags>
     <PackageProjectUrl>https://github.com/gamesharp/Core/tree/master/src/GameSharp.Mathematics</PackageProjectUrl>
     <RepositoryUrl>https://github.com/gamesharp/Core.git</RepositoryUrl>
-    <PackageVersion>1.0.0-alpha</PackageVersion>
+    <PackageVersion>2.0.0-alpha</PackageVersion>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageLicenseFile>LICENSE.md</PackageLicenseFile>
   </PropertyGroup>
