@@ -8,6 +8,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/GameSharp.Collections/GameSharp.Collections.csproj" />
+    <Project Path="src/GameSharp.Common/GameSharp.Common.csproj" Id="3aaae745-c7c6-47ac-b970-7a93ee81f924" />
     <Project Path="src/GameSharp.Events/GameSharp.Events.csproj" />
     <Project Path="src/GameSharp.Interop/GameSharp.Interop.csproj" Id="daf4865f-79b8-475e-ab40-a74764967c15" />
     <Project Path="src/GameSharp.Random/GameSharp.Random.csproj" />
@@ -29,5 +30,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/GameSharp.Collections.Tests/GameSharp.Collections.Tests.csproj" />
     <Project Path="tests/GameSharp.Interop.Tests/GameSharp.Interop.Tests.csproj" Id="2bc4ec3f-46fe-4808-b3f2-9934cb6e80dc" />
+    <Project Path="tests/GameSharp.Sandbox.Tests/GameSharp.Sandbox.Tests.csproj" />
   </Folder>
 </Solution>
